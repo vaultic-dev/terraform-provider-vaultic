@@ -1,0 +1,8 @@
+/terraform-provider-vaultic
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+crash.log
+/dist/
+.testacc.env
