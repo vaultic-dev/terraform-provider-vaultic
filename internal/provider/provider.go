@@ -112,6 +112,9 @@ func (p *vaulticProvider) Resources(_ context.Context) []func() resource.Resourc
 		NewRoleResource,
 		NewAuditStreamResource,
 		NewSecretRotationResource,
+		NewEncryptionSetupResource,
+		NewEncryptionKeyResource,
+		NewKMSKeyResource,
 	}
 }
 

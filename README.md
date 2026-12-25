@@ -48,7 +48,7 @@ The provider sends `token` (or `VAULTIC_TOKEN`) as a bearer token to `endpoint` 
 
 Configuration access (`configAccess`) is a narrow scope on trust rules (and service tokens). It
 covers creating and renaming projects and base environments, and managing workload providers
-and rules. It does not cover members, tokens, billing, policies or SSO. It cannot delete
+and rules, custom roles, audit streams, and creating, rotating and disabling KMS keys. It does not cover members, tokens, billing, policies or SSO. It cannot delete
 projects or environments, and it can never create, delete or re-root a rule that itself grants
 configuration access. A read-only config token can `plan`; a write one can `apply`. See the
 [documentation](https://vaultic.dev/docs/integrations/terraform/).
@@ -179,6 +179,7 @@ resource "vaultic_workload_rule" "billing_prod" {
   access      = "read"                        # read | write (default read)
   ttl_seconds = 900                           # 60–3600 (default 900)
   # secrets_access = true  certificates_access = false  config_access = false
+  # kms_scopes   = ["orders:encrypt"]         # KMS keys as key:operation
 
   claims = [
     { claim = "sub", op = "eq", value = "system:serviceaccount:billing:billing-api" },
@@ -192,7 +193,7 @@ resource "vaultic_workload_rule" "billing_prod" {
   `in` (`values` list). Every predicate must match, and a missing or non-string claim never
   matches. 1–16 predicates.
 - The API has no update for rules, so **every change replaces the rule**.
-- `config_access = true` can only be created with a human admin's session (see Authentication).
+- `config_access = true` and `kms_scopes` can only be set with a human admin's session (see Authentication).
 - Import: `tofu import vaultic_workload_rule.billing_prod acme/<provider id or slug>/<rule id or name>`
 
 ### `vaultic_proxied_service`
@@ -349,6 +350,56 @@ the old credential over. `next_run_at` and `last_status` are computed. Changing 
 `project`, `environment` or `key` replaces the resource. Import with
 `<workspace>/<project>/<environment>/<key>` (then set `credentials` and apply once).
 
+### `vaultic_kms_key`
+
+A key that applications use through the API to encrypt or sign ([docs](https://vaultic.dev/docs/kms/)). Needs
+the Team plan. The key material is never in state.
+
+```hcl
+resource "vaultic_kms_key" "orders" {
+  workspace     = "acme"
+  name          = "orders"      # can never be used again for another key
+  type          = "aes-256-gcm" # or hmac-sha256, ed25519, ecdsa-p256, rsa-3072, rsa-4096
+  rotation_days = 90            # optional
+}
+```
+
+Destroying it only **disables** the key; `vaultic kms delete` deletes it. Changing `rotation_trigger` makes a new
+version now. Import with `<workspace>/<name>`.
+
+### `vaultic_encryption_setup` and `vaultic_encryption_key`
+
+Protect a workspace with your own encryption key in AWS KMS, Google Cloud KMS, Azure Key Vault, Vault / OpenBao,
+an HTTPS endpoint or a KMIP key manager ([docs](https://vaultic.dev/docs/customer-managed-keys/)). Needs the
+Enterprise plan and a workspace **owner's** session token, so use a separate provider alias:
+
+```hcl
+provider "vaultic" {
+  alias = "owner"
+  token = var.vaultic_owner_token
+}
+
+resource "vaultic_encryption_setup" "this" {
+  provider  = vaultic.owner
+  workspace = "acme"
+}
+
+resource "vaultic_encryption_key" "this" {
+  provider             = vaultic.owner
+  workspace            = vaultic_encryption_setup.this.workspace
+  kind                 = "hashicorp_vault"
+  key_id               = "vaultic-workspace"
+  settings             = { address = "https://vault.example.com:8200", role = "vaultic" }
+  acknowledge_key_loss = true
+  lifecycle { prevent_destroy = true }
+}
+```
+
+`vaultic_encryption_setup` returns what your side must trust: `issuer` and `subject`, for AWS
+`aws_principal_arn` and `external_id`, for KMIP `kmip_client_cert`. **If your key is deleted, the workspace's
+secrets are lost for good.** Destroying `vaultic_encryption_key` hands the key back to Vaultic, and your key must
+still work then. Changing `rotation_trigger` re-encrypts every value. Import both with `<workspace>`.
+
 ## Building locally
 
 ```bash
@@ -428,6 +479,9 @@ internal/provider/workload_provider_resource.go  vaultic_workload_provider
 internal/provider/workload_rule_resource.go      vaultic_workload_rule
 internal/provider/proxied_service_resource.go    vaultic_proxied_service
 internal/provider/role_resource.go               vaultic_role
+internal/provider/kms_key_resource.go            vaultic_kms_key
+internal/provider/encryption_setup_resource.go   vaultic_encryption_setup
+internal/provider/encryption_key_resource.go     vaultic_encryption_key
 internal/provider/secret_data_source.go    vaultic_secret data source
 internal/provider/*_test.go                acceptance tests
 scripts/testacc-bootstrap.sh               local acceptance-test bootstrap

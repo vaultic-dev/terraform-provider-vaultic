@@ -20,6 +20,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -54,6 +55,7 @@ type workloadRuleResourceModel struct {
 	SecretsAccess      types.Bool   `tfsdk:"secrets_access"`
 	CertificatesAccess types.Bool   `tfsdk:"certificates_access"`
 	ConfigAccess       types.Bool   `tfsdk:"config_access"`
+	KMSScopes          types.Set    `tfsdk:"kms_scopes"`
 	TTLSeconds         types.Int64  `tfsdk:"ttl_seconds"`
 	CreatedAt          types.String `tfsdk:"created_at"`
 }
@@ -184,6 +186,14 @@ func (r *workloadRuleResource) Schema(_ context.Context, _ resource.SchemaReques
 					"(or import) to bootstrap a pipeline. Defaults to false.",
 				PlanModifiers: []planmodifier.Bool{boolplanmodifier.RequiresReplace()},
 			},
+			"kms_scopes": schema.SetAttribute{
+				Optional:    true,
+				ElementType: types.StringType,
+				Description: "KMS keys minted tokens may use, as `key:operation`, with `*` for any key or operation. " +
+					"Operations: `encrypt`, `decrypt`, `rewrap`, `data-key`, `sign`, `verify`. Needs a person's session " +
+					"with the `kms.manage` permission; a configuration token can't create such a rule or change its provider.",
+				PlanModifiers: []planmodifier.Set{setplanmodifier.RequiresReplace()},
+			},
 			"ttl_seconds": schema.Int64Attribute{
 				Optional:      true,
 				Computed:      true,
@@ -223,9 +233,9 @@ func (r *workloadRuleResource) ValidateConfig(ctx context.Context, req resource.
 	}
 	if !cfg.SecretsAccess.IsUnknown() && !cfg.CertificatesAccess.IsUnknown() && !cfg.ConfigAccess.IsUnknown() &&
 		!cfg.SecretsAccess.IsNull() && !cfg.SecretsAccess.ValueBool() &&
-		!cfg.CertificatesAccess.ValueBool() && !cfg.ConfigAccess.ValueBool() {
+		!cfg.CertificatesAccess.ValueBool() && !cfg.ConfigAccess.ValueBool() && (cfg.KMSScopes.IsNull() || !cfg.KMSScopes.IsUnknown() && len(cfg.KMSScopes.Elements()) == 0) {
 		resp.Diagnostics.AddAttributeError(path.Root("secrets_access"), "Rule grants nothing",
-			"Enable at least one of `secrets_access`, `certificates_access` or `config_access`.")
+			"Enable at least one of `secrets_access`, `certificates_access`, `config_access` or `kms_scopes`.")
 	}
 
 	if cfg.Claims.IsNull() || cfg.Claims.IsUnknown() {
@@ -319,6 +329,11 @@ func (r *workloadRuleResource) fill(m *workloadRuleResourceModel, rule *Workload
 	m.SecretsAccess = types.BoolValue(rule.SecretsAccess)
 	m.CertificatesAccess = types.BoolValue(rule.CertificatesAccess)
 	m.ConfigAccess = types.BoolValue(rule.ConfigAccess)
+	if len(rule.KMSScopes) > 0 || !m.KMSScopes.IsNull() {
+		scopes, d := types.SetValueFrom(context.Background(), types.StringType, rule.KMSScopes)
+		diags.Append(d...)
+		m.KMSScopes = scopes
+	}
 	m.TTLSeconds = types.Int64Value(rule.TTLSeconds)
 	m.CreatedAt = types.StringValue(rule.CreatedAt)
 	m.FolderPath = stringOrNull(rule.FolderPath)
@@ -375,6 +390,11 @@ func (r *workloadRuleResource) Create(ctx context.Context, req resource.CreateRe
 	// configuration scope for every rule that doesn't use it.
 	if plan.ConfigAccess.ValueBool() {
 		body["configAccess"] = true
+	}
+	if !plan.KMSScopes.IsNull() {
+		var scopes []string
+		resp.Diagnostics.Append(plan.KMSScopes.ElementsAs(ctx, &scopes, false)...)
+		body["kmsScopes"] = scopes
 	}
 	if !plan.Project.IsNull() {
 		body["projectSlug"] = plan.Project.ValueString()
