@@ -2,6 +2,7 @@ package provider
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"testing"
 
@@ -61,6 +62,10 @@ func TestAccRoleResource(t *testing.T) {
 }
 
 func TestAccRoleResource_configTokenCannotCreateOwnerOnly(t *testing.T) {
+	cfgToken := os.Getenv("VAULTIC_TEST_CONFIG_TOKEN")
+	if cfgToken == "" {
+		t.Skip("VAULTIC_TEST_CONFIG_TOKEN not set")
+	}
 	ws := testWorkspace()
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { testAccPreCheck(t) },
@@ -68,13 +73,17 @@ func TestAccRoleResource_configTokenCannotCreateOwnerOnly(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				Config: fmt.Sprintf(`
+provider "vaultic" {
+  token = %q
+}
+
 resource "vaultic_role" "r" {
   workspace   = %q
   name        = %q
   scope       = "workspace"
   permissions = ["sso.manage"]
 }
-`, ws, testName("SSO")),
+`, cfgToken, ws, testName("SSO")),
 				ExpectError: regexp.MustCompile(`(?i)only an owner`),
 			},
 		},

@@ -32,6 +32,7 @@ A trust rule on a `vaultic_workload_provider`: which verified tokens (every clai
 - `config_access` (Boolean) Minted tokens can manage Vaultic configuration (what this provider's resources do). Workspace-wide only. Only a human workspace admin can create such a rule, and a configuration-scoped token can't delete it or change its provider — so this is normally the one rule you create by hand (or import) to bootstrap a pipeline. Defaults to false.
 - `environment` (String) Environment slug within `project` to scope minted tokens to.
 - `folder_path` (String) Folder within `environment` to scope minted tokens to, e.g. `/services/billing`; folders below it are included. Omit for the whole environment. Needs the Team plan.
+- `kms_scopes` (Set of String) KMS keys minted tokens may use, as `key:operation`, with `*` for any key or operation. Operations: `encrypt`, `decrypt`, `rewrap`, `data-key`, `sign`, `verify`. Needs a person's session with the `kms.manage` permission; a configuration token can't create such a rule or change its provider.
 - `project` (String) Project slug to scope minted tokens to. Omit for workspace-wide.
 - `secrets_access` (Boolean) Minted tokens can reach Secrets Management. Defaults to true.
 - `ttl_seconds` (Number) Lifetime of minted tokens, 60–3600 seconds. Defaults to 900.

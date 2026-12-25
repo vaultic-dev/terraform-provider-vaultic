@@ -372,6 +372,7 @@ type WorkloadRule struct {
 	SecretsAccess      bool             `json:"secretsAccess"`
 	CertificatesAccess bool             `json:"certificatesAccess"`
 	ConfigAccess       bool             `json:"configAccess"`
+	KMSScopes          []string         `json:"kmsScopes"`
 	TTLSeconds         int64            `json:"ttlSeconds"`
 	CreatedAt          string           `json:"createdAt"`
 }
@@ -626,4 +627,101 @@ func (c *Client) PutRotationConfig(workspace, project, environment, folder, key 
 
 func (c *Client) DeleteRotationConfig(workspace, project, environment, folder, key string) error {
 	return c.do(http.MethodDelete, rotationConfigPath(workspace, project, environment, folder, key), nil, nil)
+}
+
+// ---------- Workspace encryption key ----------
+
+type EncryptionIdentity struct {
+	WorkspaceID     string  `json:"workspaceId"`
+	AWSPrincipalARN *string `json:"awsPrincipalArn"`
+	ExternalID      *string `json:"externalId"`
+	Issuer          *string `json:"issuer"`
+	Subject         string  `json:"subject"`
+	KMIPClientCert  *string `json:"kmipClientCert"`
+	KMIPClientCSR   *string `json:"kmipClientCsr"`
+}
+
+type WorkspaceEncryption struct {
+	Provider      string             `json:"provider"`
+	Status        string             `json:"status"`
+	ExternalKeyID *string            `json:"externalKeyId"`
+	Settings      map[string]string  `json:"settings"`
+	Identity      EncryptionIdentity `json:"identity"`
+}
+
+func (c *Client) encryption(method, workspace, action string, body any) (*WorkspaceEncryption, error) {
+	path := esc("workspaces", workspace, "encryption")
+	if action != "" {
+		path += "/" + action
+	}
+	var out WorkspaceEncryption
+	if err := c.do(method, path, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) GetEncryption(workspace string) (*WorkspaceEncryption, error) {
+	return c.encryption(http.MethodGet, workspace, "", nil)
+}
+
+// SetupEncryption is idempotent: it returns the same identity every time.
+func (c *Client) SetupEncryption(workspace string) (*WorkspaceEncryption, error) {
+	return c.encryption(http.MethodPost, workspace, "setup", nil)
+}
+
+func (c *Client) PutEncryption(workspace string, body map[string]any) (*WorkspaceEncryption, error) {
+	return c.encryption(http.MethodPut, workspace, "", body)
+}
+
+func (c *Client) RotateEncryption(workspace string) (*WorkspaceEncryption, error) {
+	return c.encryption(http.MethodPost, workspace, "rotate", nil)
+}
+
+func (c *Client) DisableEncryption(workspace string) error {
+	_, err := c.encryption(http.MethodDelete, workspace, "", nil)
+	return err
+}
+
+// ---------- KMS keys ----------
+
+type KMSKeyVersion struct {
+	Version      int64   `json:"version"`
+	PublicKeyPEM *string `json:"publicKeyPem"`
+}
+
+type KMSKey struct {
+	Name           string          `json:"name"`
+	Type           string          `json:"type"`
+	Description    *string         `json:"description"`
+	State          string          `json:"state"`
+	CurrentVersion int64           `json:"currentVersion"`
+	MinVersion     int64           `json:"minVersion"`
+	RotationDays   *int64          `json:"rotationDays"`
+	LogUses        bool            `json:"logUses"`
+	Versions       []KMSKeyVersion `json:"versions"`
+}
+
+func (c *Client) kmsKey(method, workspace string, segments []string, body any) (*KMSKey, error) {
+	var out KMSKey
+	if err := c.do(method, esc(append([]string{"workspaces", workspace, "kms", "keys"}, segments...)...), body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) CreateKMSKey(workspace string, body map[string]any) (*KMSKey, error) {
+	return c.kmsKey(http.MethodPost, workspace, nil, body)
+}
+
+func (c *Client) GetKMSKey(workspace, name string) (*KMSKey, error) {
+	return c.kmsKey(http.MethodGet, workspace, []string{name}, nil)
+}
+
+func (c *Client) UpdateKMSKey(workspace, name string, body map[string]any) (*KMSKey, error) {
+	return c.kmsKey(http.MethodPatch, workspace, []string{name}, body)
+}
+
+func (c *Client) RotateKMSKey(workspace, name string) (*KMSKey, error) {
+	return c.kmsKey(http.MethodPost, workspace, []string{name, "rotate"}, nil)
 }
