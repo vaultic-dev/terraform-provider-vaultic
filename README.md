@@ -369,8 +369,8 @@ version now. Import with `<workspace>/<name>`.
 
 ### `vaultic_encryption_setup` and `vaultic_encryption_key`
 
-Protect a workspace with your own encryption key in AWS KMS, Google Cloud KMS, Azure Key Vault, Vault / OpenBao,
-an HTTPS endpoint or a KMIP key manager ([docs](https://vaultic.dev/docs/customer-managed-keys/)). Needs the
+Protect a workspace with your own encryption key in Google Cloud KMS, Azure Key Vault, Vault / OpenBao,
+an HTTPS endpoint or a KMIP key manager; AWS KMS is coming soon ([docs](https://vaultic.dev/docs/customer-managed-keys/)). Needs the
 Enterprise plan and a workspace **owner's** session token, so use a separate provider alias:
 
 ```hcl
@@ -395,8 +395,8 @@ resource "vaultic_encryption_key" "this" {
 }
 ```
 
-`vaultic_encryption_setup` returns what your side must trust: `issuer` and `subject`, for AWS
-`aws_principal_arn` and `external_id`, for KMIP `kmip_client_cert`. **If your key is deleted, the workspace's
+`vaultic_encryption_setup` returns what your side must trust: `issuer` and `subject`, or for KMIP
+`kmip_client_cert`. **If your key is deleted, the workspace's
 secrets are lost for good.** Destroying `vaultic_encryption_key` hands the key back to Vaultic, and your key must
 still work then. Changing `rotation_trigger` re-encrypts every value. Import both with `<workspace>`.
 
